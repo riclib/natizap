@@ -59,6 +59,7 @@ mod sending;
 mod summing;
 mod typing;
 mod uploads;
+pub use uploads::FileNotSent;
 mod view_once;
 mod worker;
 
