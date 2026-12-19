@@ -10,6 +10,7 @@
 mod access;
 mod activity;
 mod activity_view;
+mod catalog;
 mod directory;
 mod i18n;
 mod relay;
