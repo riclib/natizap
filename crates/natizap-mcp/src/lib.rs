@@ -1,5 +1,6 @@
 //! natizap as an MCP server: AI agents list chats and contacts, read and
-//! search messages and send them, through the natizap already running.
+//! search messages and send them, and send files, through the natizap
+//! already running.
 //!
 //! An MCP client starts `natizap mcp`, which [`relay`]s its standard input
 //! and output to the running natizap; there [`McpServer`] speaks the
@@ -12,6 +13,7 @@ mod activity;
 mod activity_view;
 mod catalog;
 mod directory;
+mod folders;
 mod i18n;
 mod relay;
 mod rpc;

@@ -70,7 +70,7 @@ settings and the alert words that notify even in muted chats, `focus.conf` for D
 day's status updates and `media/status/` for their files, `calls.db` for
 the call history, `calendar.db` for the calendar's events and the plans
 waiting to be added, `channels.db` for the channels followed and their
-latest posts, `communities.db` for the communities and their groups, `mcp.conf` for what AI agents may do, `lock.conf` for the app lock's password (kept only as a slow hash) and when it locks, `layout.conf` for the sizes the user dragged the window's parts to and the spaces the chat area holds, their panes and the chats each holds
+latest posts, `communities.db` for the communities and their groups, `mcp.conf` for what AI agents may do and the folders they may send files from, `lock.conf` for the app lock's password (kept only as a slow hash) and when it locks, `layout.conf` for the sizes the user dragged the window's parts to and the spaces the chat area holds, their panes and the chats each holds
 as tabs, `backup.conf` for where and how often backups go, `models/` for the speech model voice notes are transcribed, dictation written down and calls captioned with, the models photos are read with for search and the ones messages are translated with (each downloaded
 once, when the user agrees), `dictionaries/` for the spelling
 dictionaries the system lacks and `spelling.txt` for the words the user
@@ -385,7 +385,7 @@ organizing rule of the codebase.
 | `natizap-tray`     | feature | The tray icon that reopens or quits natizap.             |
 | `natizap-launcher` | feature | The Linux desktop entry giving the dock the theme's icon. |
 | `natizap-update`   | feature | Finds, downloads and installs new releases from GitHub.   |
-| `natizap-mcp`      | feature | MCP server: agents list chats and contacts, read, search and send messages. |
+| `natizap-mcp`      | feature | MCP server: agents list chats and contacts, read, search and send messages and files. |
 | `natizap-calendar` | feature | Calendar: plans agreed in chats, detected locally by rules, and events. |
 | `natizap-channels` | feature | Channels followed: their posts, reactions, following by link, muting. |
 | `natizap-groups`   | feature | Communities and their groups, opened or joined; new groups made. |

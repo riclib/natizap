@@ -32,6 +32,7 @@ pub(crate) enum Tool {
     ReadMessages(ReadMessages),
     SearchMessages(SearchMessages),
     SendMessage(SendMessage),
+    SendFile(SendFile),
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,6 +71,27 @@ pub(crate) struct SendMessage {
     text: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct SendFile {
+    chat: String,
+    path: String,
+    caption: Option<String>,
+}
+
+impl SendFile {
+    /// What the activity card says is being sent: the caption, else the
+    /// file's name.
+    fn said(&self) -> String {
+        match self.caption.as_deref().map(str::trim) {
+            Some(caption) if !caption.is_empty() => caption.to_owned(),
+            _ => std::path::Path::new(&self.path).file_name().map_or_else(
+                || self.path.clone(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+        }
+    }
+}
+
 impl Tool {
     /// The tool `tools/call`'s `params` name, with its arguments.
     ///
@@ -89,7 +111,7 @@ impl Tool {
     pub(crate) fn refused(&self, access: Access) -> Option<&'static str> {
         if !access.agents {
             Some("AI agents are turned off in natizap: turn them on in Settings → Agents")
-        } else if matches!(self, Self::SendMessage(_)) && !access.sending {
+        } else if matches!(self, Self::SendMessage(_) | Self::SendFile(_)) && !access.sending {
             Some("natizap lets agents read but not send: allow sending in Settings → Agents")
         } else {
             None
@@ -117,6 +139,11 @@ impl Tool {
                 chat: None,
                 title: args.chat.clone(),
                 text: args.text.clone(),
+            },
+            Self::SendFile(args) => Doing::Sending {
+                chat: None,
+                title: args.chat.clone(),
+                text: args.said(),
             },
         }
     }
@@ -216,8 +243,42 @@ impl Tool {
                     summary: Summary::said("Sent"),
                 })
             }
+            Self::SendFile(args) => send_file(args, asker, cx).await,
         }
     }
+}
+
+/// Sends the file `args` names, once it is one an agent may send, to the
+/// chat it names.
+async fn send_file(args: SendFile, asker: &Asker, cx: &mut AsyncApp) -> Result<Ran, String> {
+    // Looked at before the chat, so a file that cannot go says
+    // so whatever the chat.
+    let (folders, requested) = (asker.folders(), args.path.clone());
+    let file = cx
+        .background_executor()
+        .spawn(async move { folders.admit(&requested) })
+        .await?;
+    let (chats, names) = (asker.chats(cx).await?, asker.names(cx).await?);
+    let target = directory::find(&args.chat, &chats, &names).map_err(|why| why.to_string())?;
+    asker.clarify(
+        Doing::Sending {
+            chat: Some(target.id.clone()),
+            title: target.title.clone(),
+            text: args.said(),
+        },
+        cx,
+    );
+    let caption = args.caption.filter(|caption| !caption.trim().is_empty());
+    let name = file
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let id = asker
+        .send_file(target.id.clone(), file, caption, cx)
+        .await?;
+    Ok(Ran {
+        value: json!({ "sent": true, "id": id, "chat": target.id.as_str(), "title": target.title, "file": name }),
+        summary: Summary::said("Sent"),
+    })
 }
 
 /// What a tool call gave: the agent's answer, and what came of it in a few
@@ -311,7 +372,7 @@ mod tests {
     fn every_listed_tool_parses_with_its_required_arguments() {
         let catalog = catalog();
         let tools = catalog.as_array().map_or(&[][..], Vec::as_slice);
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 6);
         for tool in tools {
             let required = tool["inputSchema"]["required"]
                 .as_array()
@@ -337,6 +398,9 @@ mod tests {
         let send = Tool::parse(
             json!({ "name": "send_message", "arguments": { "chat": "x", "text": "hi" } }),
         )?;
+        let file = Tool::parse(
+            json!({ "name": "send_file", "arguments": { "chat": "x", "path": "/tmp/notes.pdf" } }),
+        )?;
         let closed = Access::default();
         let reading = Access {
             agents: true,
@@ -345,13 +409,14 @@ mod tests {
         assert!(list.refused(closed).is_some());
         assert!(list.refused(reading).is_none());
         assert!(send.refused(reading).is_some());
-        assert!(
-            send.refused(Access {
-                agents: true,
-                sending: true
-            })
-            .is_none()
-        );
+        assert_eq!(file.refused(reading), send.refused(reading));
+        assert!(file.refused(closed).is_some());
+        let sending = Access {
+            agents: true,
+            sending: true,
+        };
+        assert!(send.refused(sending).is_none());
+        assert!(file.refused(sending).is_none());
         Ok(())
     }
 
@@ -360,6 +425,34 @@ mod tests {
         assert!(
             Tool::parse(json!({ "name": "send_message", "arguments": { "chat": "x" } })).is_err()
         );
+        assert!(Tool::parse(json!({ "name": "send_file", "arguments": { "chat": "x" } })).is_err());
+        assert!(
+            Tool::parse(json!({ "name": "send_file", "arguments": { "path": "/tmp/a.pdf" } }))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_file_is_said_by_its_caption_else_its_name() -> Result<(), String> {
+        let said = |arguments: Value| -> Result<String, String> {
+            match Tool::parse(json!({ "name": "send_file", "arguments": arguments }))? {
+                Tool::SendFile(args) => Ok(args.said()),
+                other => Err(format!("parsed as {other:?}")),
+            }
+        };
+        assert_eq!(
+            said(json!({ "chat": "x", "path": "/home/me/Documents/notes.pdf" }))?,
+            "notes.pdf"
+        );
+        assert_eq!(
+            said(json!({ "chat": "x", "path": "/tmp/a.pdf", "caption": "Your notes" }))?,
+            "Your notes"
+        );
+        assert_eq!(
+            said(json!({ "chat": "x", "path": "/tmp/a.pdf", "caption": "  " }))?,
+            "a.pdf"
+        );
+        Ok(())
     }
 
     #[test]

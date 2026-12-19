@@ -16,6 +16,7 @@ use natizap_ui::Tr as _;
 use crate::access::Access;
 use crate::activity::{Doing, Journal, LINGER, Progress, agent_name};
 use crate::directory::{Chat, Message};
+use crate::folders::Folders;
 use crate::rpc::{self, Step};
 
 /// Serves agents connected through `natizap mcp`, asking the app with
@@ -25,6 +26,8 @@ use crate::rpc::{self, Step};
 #[derive(Debug)]
 pub struct McpServer {
     access: Access,
+    /// The folders agents may send files from, kept beside the access.
+    folders: Folders,
     /// Where the access is kept.
     path: PathBuf,
     /// What agents run to reach natizap, with `mcp`.
@@ -76,6 +79,15 @@ pub enum Ask {
         text: String,
         reply: Reply<Result<String, String>>,
     },
+    /// Send the file at `path` to `chat` with `caption`, as the attach
+    /// button sends it; the reply is WhatsApp's id for it, or why it was
+    /// not sent. The path is one an agent may send from.
+    SendFile {
+        chat: ChatId,
+        path: PathBuf,
+        caption: Option<String>,
+        reply: Reply<Result<String, String>>,
+    },
 }
 
 /// Where the app answers an [`Ask`]; the first answer counts.
@@ -97,10 +109,14 @@ impl McpServer {
     /// natizap by running `executable mcp`.
     #[must_use]
     pub fn new(path: PathBuf, executable: PathBuf) -> Self {
-        let access = std::fs::read_to_string(&path)
-            .map_or_else(|_| Access::default(), |text| Access::parse(&text));
+        let text = std::fs::read_to_string(&path).ok();
+        let access = text.as_deref().map_or_else(Access::default, Access::parse);
+        let folders = text
+            .as_deref()
+            .map_or_else(Folders::default, Folders::parse);
         Self {
             access,
+            folders,
             path,
             executable,
             connected: Vec::new(),
@@ -120,7 +136,7 @@ impl McpServer {
     /// it.
     pub fn set_access(&mut self, access: Access, cx: &mut Context<Self>) {
         self.access = access;
-        let (path, text) = (self.path.clone(), access.format());
+        let (path, text) = (self.path.clone(), access.format() + &self.folders.format());
         cx.background_spawn(async move {
             if let Err(error) = std::fs::write(&path, text) {
                 tracing::error!(%error, "could not keep what agents may do");
@@ -174,17 +190,18 @@ impl McpServer {
                         }
                     }
                     Step::Run { id, tool } => {
-                        let Ok((access, activity)) = server.update(cx, |server, cx| {
+                        let Ok((access, folders, activity)) = server.update(cx, |server, cx| {
                             let at = chrono::Local::now().timestamp();
                             let activity = server.journal.begin(&agent, tool.first_look(), at);
                             server.journal_changed(cx);
-                            (server.access, activity)
+                            (server.access, server.folders.clone(), activity)
                         }) else {
                             break;
                         };
                         let asker = Asker {
                             server: server.clone(),
                             activity,
+                            folders,
                         };
                         let answers = answers.clone();
                         cx.spawn(async move |cx| {
@@ -276,6 +293,9 @@ pub(crate) struct Asker {
     server: WeakEntity<McpServer>,
     /// The tool call's entry in the journal.
     activity: u64,
+    /// The folders agents may send files from, as they were when the call
+    /// came.
+    folders: Folders,
 }
 
 impl Asker {
@@ -366,5 +386,26 @@ impl Asker {
     ) -> Result<String, String> {
         self.ask(cx, |reply| Ask::Send { chat, text, reply })
             .await?
+    }
+
+    /// The folders agents may send files from.
+    pub(crate) fn folders(&self) -> Folders {
+        self.folders.clone()
+    }
+
+    pub(crate) async fn send_file(
+        &self,
+        chat: ChatId,
+        path: PathBuf,
+        caption: Option<String>,
+        cx: &mut AsyncApp,
+    ) -> Result<String, String> {
+        self.ask(cx, |reply| Ask::SendFile {
+            chat,
+            path,
+            caption,
+            reply,
+        })
+        .await?
     }
 }

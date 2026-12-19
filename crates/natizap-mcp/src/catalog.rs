@@ -14,7 +14,7 @@ pub(crate) fn catalog() -> Value {
             number with country code, or a chat's or contact's name.",
     });
     let limit = |default: usize| json!({ "type": "integer", "minimum": 1, "description": format!("At most this many; {default} by default.") });
-    json!([
+    let mut tools = json!([
         {
             "name": "list_chats",
             "title": "List chats",
@@ -79,7 +79,17 @@ pub(crate) fn catalog() -> Value {
             },
             "annotations": { "readOnlyHint": true },
         },
-        {
+    ]);
+    if let Some(list) = tools.as_array_mut() {
+        list.extend(sending(&chat));
+    }
+    tools
+}
+
+/// The tools that send, which the user may keep agents from.
+fn sending(chat: &Value) -> [Value; 2] {
+    [
+        json!({
             "name": "send_message",
             "title": "Send a message",
             "description": "Sends a text message from the user's WhatsApp to a chat or \
@@ -87,12 +97,30 @@ pub(crate) fn catalog() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "chat": chat,
+                    "chat": chat.clone(),
                     "text": { "type": "string", "description": "What to send." },
                 },
                 "required": ["chat", "text"],
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
-        },
-    ])
+        }),
+        json!({
+            "name": "send_file",
+            "title": "Send a file",
+            "description": "Sends a file from the computer natizap runs on to a chat or \
+                contact, as the attach button does: photos and MP4 videos as such, \
+                anything else as a document with its file name. Only files in the \
+                folders the user lets agents send from are sent, up to 2 GB.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "chat": chat.clone(),
+                    "path": { "type": "string", "description": "The file's full path on the computer natizap runs on; ~/ is the home folder." },
+                    "caption": { "type": "string", "description": "Text sent with it." },
+                },
+                "required": ["chat", "path"],
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+        }),
+    ]
 }
