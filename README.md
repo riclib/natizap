@@ -1,3 +1,9 @@
+> **This branch (riclib/natizap `feat/mcp-send-file`) is parked.**
+> - **What works:** the `send_file { chat, path, caption? }` MCP tool. It sends as the attach button does, is gated by sending access, and sends only files under `mcp.conf`'s `send_from=` folders (Documents and Downloads by default). Workspace tests, fmt and clippy pass. A real send to WhatsApp has not been tried.
+> - **The connect fix:** upstream 0.11.0 never connects, staying on "Connecting…". At its pinned whatsapp-rust commit, `ring` is a default feature, and natizap turns defaults off without listing it, so the websocket has no rustls crypto provider. With `ring` added (commit `fix(protocol)`), a build reaches web.whatsapp.com and shows a pairing QR.
+> - `packaging/linux/fork-package.sh` builds an Arch package with self-update off and the version `<upstream>.riclib1`.
+> - **Status:** parked on 2026-12-20, with no package handed back and nothing sent upstream. Upstream issue: Murilinho145SG/natizap#16.
+
 <p align="center">
   <img src="brand/natizap-wordmark.svg" alt="natizap" width="420">
 </p>
